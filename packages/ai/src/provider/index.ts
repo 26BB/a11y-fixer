@@ -3,7 +3,19 @@ import type {
   LinkNameProposalDraft,
   SensoryInstructionProposalDraft,
   DescriptiveTextProposalDraft,
+  ImageTextProposalDraft,
 } from '@a11y-fixer/core/semantic';
+
+/**
+ * Raw image pixels for a vision call: the decoded bytes plus the MIME type the
+ * model needs to interpret them. `null` when no pixels are available (a remote /
+ * unreadable / inline-markup image) — the vision method then judges from context
+ * text alone and should bias toward "not an image of text".
+ */
+export interface ImageInput {
+  bytes: Buffer;
+  mediaType: string;
+}
 
 export interface AIProvider {
   available(): boolean;
@@ -48,4 +60,15 @@ export interface AIProvider {
    * `@a11y-fixer/core/semantic`).
    */
   proposeDescriptiveText?(context: string): Promise<DescriptiveTextProposalDraft>;
+  /**
+   * Structured images-of-text PROPOSAL: `{ isTextImage, text, confidence,
+   * rationale }` from the image PIXELS (a VISION call) plus surrounding context,
+   * for the Phase 3 semantic producer (WCAG 1.4.5). Optional — same trust model as
+   * {@link proposeAltText}, with one caveat unique to 1.4.5: the backend has no
+   * pixels and cannot re-verify `isTextImage`/`text`, so the human approval queue,
+   * not the veto floor, is the authority (see `@a11y-fixer/core/semantic`). `image`
+   * is null when no pixels are available — the model should then judge from the
+   * context markup and bias toward `isTextImage: false`.
+   */
+  proposeImageText?(image: ImageInput | null, context: string): Promise<ImageTextProposalDraft>;
 }

@@ -3,8 +3,9 @@ import type {
   LinkNameProposalDraft,
   SensoryInstructionProposalDraft,
   DescriptiveTextProposalDraft,
+  ImageTextProposalDraft,
 } from '@a11y-fixer/core/semantic';
-import type { AIProvider } from './index.js';
+import type { AIProvider, ImageInput } from './index.js';
 
 /**
  * Providers reachable with a single API key via the Vercel AI SDK. Bedrock and
@@ -59,7 +60,10 @@ export type ModelFactory = (config: AIConfig) => Promise<LanguageModel> | Langua
 
 export interface GenerateObjectArgs {
   model: LanguageModel;
-  prompt: string;
+  /** A text-only prompt; mutually exclusive with `messages` (used for vision). */
+  prompt?: string;
+  /** Multimodal messages (text + image parts) for a vision structured call. */
+  messages?: UserMessage[];
   /** A plain JSON-schema object; the default impl wraps it with the SDK's `jsonSchema`. */
   schema: unknown;
   maxOutputTokens: number;
@@ -179,6 +183,38 @@ const DESCRIPTIVE_TEXT_PROPOSAL_SCHEMA = {
   },
 } as const;
 
+/**
+ * JSON schema for the structured images-of-text proposal (WCAG 1.4.5). Unlike its
+ * siblings this is a VISION call — the model also judges `isTextImage` from the
+ * pixels. Kept a plain object for the same import-graph reason.
+ */
+const IMAGE_TEXT_PROPOSAL_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['isTextImage', 'text', 'confidence', 'rationale'],
+  properties: {
+    isTextImage: {
+      type: 'boolean',
+      description:
+        'True ONLY if this image is PRIMARILY text rendered as a graphic (a headline, banner, quote, or wordmark that should be real text). False for photos, icons, diagrams, charts, and logos whose text is essential branding.',
+    },
+    text: {
+      type: 'string',
+      description:
+        'The exact text you read in the image, verbatim. Empty string when isTextImage is false.',
+    },
+    confidence: {
+      type: 'number',
+      description:
+        'Your confidence in [0,1] that this is an image of text AND that `text` is the faithful transcription, scored against: (a) how clearly the image is text rather than decoration, (b) legibility of the text. Low when you cannot see the pixels or are unsure.',
+    },
+    rationale: {
+      type: 'string',
+      description: 'One sentence: why this is (or is not) an image of text.',
+    },
+  },
+} as const;
+
 async function defaultModelFactory(config: AIConfig): Promise<LanguageModel> {
   switch (config.provider) {
     case 'anthropic': {
@@ -211,10 +247,12 @@ async function defaultGenerateText(args: GenerateTextArgs): Promise<{ text: stri
 
 async function defaultGenerateObject(args: GenerateObjectArgs): Promise<{ object: unknown }> {
   const { generateObject, jsonSchema } = await import('ai');
-  const { model, prompt, maxOutputTokens, schema } = args;
+  const { model, prompt, messages, maxOutputTokens, schema } = args;
+  // Pass `messages` (vision) OR `prompt` (text) — never both; the SDK accepts
+  // either alongside `schema`. Cast at this single dynamic-import boundary.
   const { object } = await generateObject({
     model,
-    prompt,
+    ...(messages ? { messages } : { prompt }),
     maxOutputTokens,
     schema: jsonSchema(schema as Parameters<typeof jsonSchema>[0]),
   } as unknown as Parameters<typeof generateObject>[0]);
@@ -342,6 +380,43 @@ export class AISDKProvider implements AIProvider {
     return narrowSensoryInstructionProposal(object);
   }
 
+  async proposeImageText(image: ImageInput | null, context: string): Promise<ImageTextProposalDraft> {
+    const model = await this.getModel();
+    const instruction =
+      `Decide whether this image is PRIMARILY text rendered as a graphic (an image of text — ` +
+      `a headline, banner, quote, or wordmark that should be real text), and if so, transcribe the text verbatim. ` +
+      `Photos, icons, diagrams, charts, and essential logos are NOT images of text. ` +
+      `Score your own confidence honestly. Context: ${context}.`;
+    // With pixels: a multimodal message so the model can actually read the image.
+    // Without pixels (remote/inline markup): a text-only call — the model judges
+    // from the surrounding markup and should bias toward isTextImage: false.
+    const args = image
+      ? {
+          model,
+          maxOutputTokens: 300,
+          schema: IMAGE_TEXT_PROPOSAL_SCHEMA,
+          messages: [
+            {
+              role: 'user' as const,
+              content: [
+                { type: 'text' as const, text: instruction },
+                { type: 'image' as const, image: image.bytes.toString('base64'), mediaType: image.mediaType },
+              ],
+            },
+          ],
+        }
+      : {
+          model,
+          maxOutputTokens: 300,
+          schema: IMAGE_TEXT_PROPOSAL_SCHEMA,
+          prompt:
+            instruction +
+            ' You cannot see the image pixels here — judge only from the markup/context and be conservative (prefer isTextImage: false unless the markup itself is text, e.g. an inline <svg><text>).',
+        };
+    const { object } = await this.generateObj(args);
+    return narrowImageTextProposal(object);
+  }
+
   async proposeDescriptiveText(context: string): Promise<DescriptiveTextProposalDraft> {
     const model = await this.getModel();
     const { object } = await this.generateObj({
@@ -370,6 +445,21 @@ function narrowDescriptiveTextProposal(object: unknown): DescriptiveTextProposal
   const rationale = typeof o.rationale === 'string' ? o.rationale : '';
   const confidence = typeof o.confidence === 'number' && Number.isFinite(o.confidence) ? o.confidence : 0;
   return { descriptiveText, confidence, rationale };
+}
+
+/**
+ * Narrow the model's structured images-of-text output into a well-typed proposal.
+ * Defensive like {@link narrowAltTextProposal}: a bad shape yields a declined
+ * (`isTextImage: false`) / empty proposal the veto floor rejects, never a thrown
+ * error. A non-boolean `isTextImage` is treated as a decline.
+ */
+function narrowImageTextProposal(object: unknown): ImageTextProposalDraft {
+  const o = (object ?? {}) as Record<string, unknown>;
+  const isTextImage = o.isTextImage === true;
+  const text = typeof o.text === 'string' ? o.text : '';
+  const rationale = typeof o.rationale === 'string' ? o.rationale : '';
+  const confidence = typeof o.confidence === 'number' && Number.isFinite(o.confidence) ? o.confidence : 0;
+  return { isTextImage, text, confidence, rationale };
 }
 
 /**

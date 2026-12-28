@@ -58,6 +58,13 @@ export const DESCRIPTIVE_TEXT_AGENT: SemanticAgent = {
   label: '2.4.6 headings and labels',
 };
 
+/** The images-of-text agent (WCAG 1.4.5) — the first vision producer. */
+export const IMAGE_TEXT_AGENT: SemanticAgent = {
+  id: 'images-of-text-agent',
+  version: '1',
+  label: '1.4.5 images of text',
+};
+
 /** Back-compat aliases (the alt-text agent was the only one when these were added). */
 export const SEMANTIC_AGENT = ALT_TEXT_AGENT.id;
 export const SEMANTIC_AGENT_VERSION = ALT_TEXT_AGENT.version;

@@ -8,14 +8,17 @@ import {
   linkNameVeto,
   sensoryCharacteristicsVeto,
   descriptiveTextVeto,
+  imageTextVeto,
   ALT_TEXT_CRITERION,
   LINK_PURPOSE_CRITERION,
   SENSORY_CHARACTERISTICS_CRITERION,
   DESCRIPTIVE_TEXT_CRITERION,
+  IMAGES_OF_TEXT_CRITERION,
   type AltTextProposal,
   type LinkNameProposal,
   type SensoryInstructionProposal,
   type DescriptiveTextProposal,
+  type ImageTextProposal,
 } from './index.js';
 
 const alt: AltTextProposal = {
@@ -65,9 +68,21 @@ const descriptive: DescriptiveTextProposal = {
   context: '<section>…pricing tiers…</section>',
 };
 
+const imageText: ImageTextProposal = {
+  criterion: IMAGES_OF_TEXT_CRITERION,
+  path: 'e.tsx',
+  locator: 'line:5',
+  isTextImage: true,
+  text: 'Summer Sale — 50% Off',
+  confidence: 0.9,
+  rationale: 'r',
+  context: 'Image element: <img src="summer-banner.png">',
+  filename: 'summer-banner.png',
+};
+
 describe('semantic dispatch table', () => {
-  it('SEMANTIC_TOOLS covers the four governed criteria', () => {
-    expect(SEMANTIC_TOOLS.map(t => t.criterion).sort()).toEqual(['1.1.1', '1.3.3', '2.4.4', '2.4.6']);
+  it('SEMANTIC_TOOLS covers the five governed criteria', () => {
+    expect(SEMANTIC_TOOLS.map(t => t.criterion).sort()).toEqual(['1.1.1', '1.3.3', '1.4.5', '2.4.4', '2.4.6']);
   });
 
   it('semanticCriterionOf reads the field, defaulting legacy alt-text to 1.1.1', () => {
@@ -75,6 +90,7 @@ describe('semantic dispatch table', () => {
     expect(semanticCriterionOf(link)).toBe('2.4.4');
     expect(semanticCriterionOf(sensory)).toBe('1.3.3');
     expect(semanticCriterionOf(descriptive)).toBe('2.4.6');
+    expect(semanticCriterionOf(imageText)).toBe('1.4.5');
     expect(semanticCriterionOf(legacyAlt)).toBe('1.1.1');
   });
 
@@ -83,6 +99,7 @@ describe('semantic dispatch table', () => {
     expect(semanticValue(link)).toBe(link.linkText);
     expect(semanticValue(sensory)).toBe(sensory.instructionText);
     expect(semanticValue(descriptive)).toBe(descriptive.descriptiveText);
+    expect(semanticValue(imageText)).toBe(imageText.text);
     expect(semanticValue(legacyAlt)).toBe(legacyAlt.altText);
   });
 
@@ -98,6 +115,9 @@ describe('semantic dispatch table', () => {
     );
     expect(semanticVeto(descriptive)).toEqual(
       descriptiveTextVeto({ descriptiveText: descriptive.descriptiveText, context: descriptive.context }),
+    );
+    expect(semanticVeto(imageText)).toEqual(
+      imageTextVeto({ isTextImage: imageText.isTextImage, text: imageText.text, context: imageText.context }),
     );
     // Legacy alt-text (no criterion) routes to the alt-text veto, not a mis-dispatch.
     expect(semanticVeto(legacyAlt)).toEqual(

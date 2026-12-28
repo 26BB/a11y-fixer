@@ -49,6 +49,11 @@ describe('bucketOf', () => {
     expect(bucketOf('1.2.1')).toBe('H');
   });
 
+  it('buckets 1.4.5 images of text as a semantic (S) criterion at level AA', () => {
+    expect(bucketOf('1.4.5')).toBe('S');
+    expect(levelOf('1.4.5')).toBe('AA');
+  });
+
   it('is null for an untracked criterion', () => {
     expect(bucketOf('4.1.1')).toBeNull();
   });

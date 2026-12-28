@@ -64,6 +64,10 @@ inputs:
     description: 'Also flag vague headings and labels (WCAG 2.4.6): a heading or <label> in .html/.jsx/.tsx/.md files that is PRESENT but names no topic or purpose ("Section", "More", "Info", "Untitled"). With an AI key, emits confidence-scored descriptive-heading/label PROPOSALS to the approval queue (a separate "a11y-fixer-semantic" Check Run); never auto-applied. Conservative detector (low false-positive). Static source only (not honored with url).'
     required: false
     default: 'false'
+  images-of-text:
+    description: 'Also flag likely images of text (WCAG 1.4.5): an <img> whose filename/alt hints at text (banner/headline/wordmark) or an inline <svg> that draws text with a <text> element, in .html/.jsx/.tsx/.vue/.svelte/.astro/.md files. With an AI key, a VISION model confirms the image is text and transcribes it, emitting confidence-scored PROPOSALS to the approval queue (a separate "a11y-fixer-semantic" Check Run); NEVER auto-applied — remediation (replacing the image with real styled text) is a manual developer change. Unlike the other producers the backend cannot re-verify the pixels, so every proposal is routed to a human. Conservative detector (low false-positive). Static source only (not honored with url).'
+    required: false
+    default: 'false'
   base-branch:
     description: 'Base branch for the fix-mode PR (default: main)'
     required: false

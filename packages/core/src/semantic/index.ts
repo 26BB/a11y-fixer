@@ -52,6 +52,18 @@ export type {
   DescriptiveTextProposal,
 } from './descriptive-text.js';
 
+// 1.4.5 images of text (the first multimodal / vision producer).
+export {
+  IMAGES_OF_TEXT_CRITERION,
+  MAX_IMAGE_TEXT_LENGTH,
+  imageTextVeto,
+  TEXT_IMAGE_WORDS,
+} from './images-of-text.js';
+export type {
+  ImageTextProposalDraft,
+  ImageTextProposal,
+} from './images-of-text.js';
+
 import { ALT_TEXT_CRITERION, altTextVeto, type AltTextProposal } from './alt-text.js';
 import { LINK_PURPOSE_CRITERION, linkNameVeto, type LinkNameProposal } from './link-purpose.js';
 import {
@@ -64,6 +76,11 @@ import {
   descriptiveTextVeto,
   type DescriptiveTextProposal,
 } from './descriptive-text.js';
+import {
+  IMAGES_OF_TEXT_CRITERION,
+  imageTextVeto,
+  type ImageTextProposal,
+} from './images-of-text.js';
 import type { VetoResult } from './shared.js';
 
 /**
@@ -76,7 +93,8 @@ export type SemanticProposal =
   | AltTextProposal
   | LinkNameProposal
   | SensoryInstructionProposal
-  | DescriptiveTextProposal;
+  | DescriptiveTextProposal
+  | ImageTextProposal;
 
 /**
  * One governed semantic criterion's pure backend contract: how to recognise a
@@ -143,6 +161,16 @@ const DESCRIPTIVE_TEXT_TOOL: SemanticTool = {
   },
 };
 
+const IMAGE_TEXT_TOOL: SemanticTool = {
+  criterion: IMAGES_OF_TEXT_CRITERION,
+  matches: (p, criterion) => criterion === IMAGES_OF_TEXT_CRITERION && 'isTextImage' in p,
+  valueOf: p => (p as ImageTextProposal).text,
+  veto: p => {
+    const img = p as ImageTextProposal;
+    return imageTextVeto({ isTextImage: img.isTextImage, text: img.text, context: img.context });
+  },
+};
+
 /**
  * Every governed semantic criterion, most-specific first so the alt-text default
  * (its `matches` always passes) is only reached when no shape-specific tool claims
@@ -152,6 +180,7 @@ export const SEMANTIC_TOOLS: readonly SemanticTool[] = [
   LINK_PURPOSE_TOOL,
   SENSORY_TOOL,
   DESCRIPTIVE_TEXT_TOOL,
+  IMAGE_TEXT_TOOL,
   ALT_TEXT_TOOL,
 ];
 
