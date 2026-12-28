@@ -97,6 +97,7 @@ the free OSS CLI; the paid Action layers these under the AI tier.
 | 2.2.1 | `MetaRefreshFixer` | `meta-refresh.ts` | `id === 'meta-refresh'` |
 | 2.2.4 | `MetaRefreshNoExceptionsFixer` | `meta-refresh-no-exceptions.ts` | `id === 'meta-refresh-no-exceptions'` (removes a pure timed refresh) |
 | 2.2.2 | `BlinkMarqueeFixer` | `blink-marquee.ts` | `id === 'blink'` / `'marquee'` |
+| 2.4.1 | `BypassBlocksFixer` | `bypass-blocks.ts` | `id === 'bypass'` / `'skip-link'` (inserts a skip-to-main link when `<main>` exists; human-flags otherwise) |
 | 2.4.2 | `DocumentTitleFixer` | `document-title.ts` | `id === 'document-title'` |
 | 2.4.3 | `TabindexFixer` | `tabindex.ts` | `id === 'tabindex'` |
 | 2.4.6 | `HeadingOrderFixer` | `heading-order.ts` | `id === 'heading-order'` |
@@ -156,6 +157,28 @@ known-gap) and routes the figure/link proposals through `deriveSemantic`.
 Remediation **refuses to touch a digitally signed PDF** (pdf-lib's full-rewrite
 save would invalidate the signature) and writes nothing when no fix applies.
 
+## Runtime sensors (`packages/core/src/sensor/`)
+
+Runtime sensors observe live behavior in headless Chrome (`puppeteer-core`)
+against a running app when enabled with `runtime-sensor: 'true'` and
+`runtime-sensor-url` (routes are auto-discovered from Next.js App Router via
+`NextAppRouterDiscovery`). Each sensor posts a facts-only Check Run from the
+GitHub Action (`packages/github-action/src/*-report.ts`) and shares a single pure
+judge (`@a11y-fixer/core/sensor`) with the conformance ledger
+(`packages/app/src/conformance/*-derive.ts`). Verdicts are `'pass'`, `'fail'`,
+or `'not-evaluated'` (unsettled or empty runs never emit a guessed pass).
+
+| WCAG | Criterion | Judge (`@a11y-fixer/core/sensor`) | Check Run (`schema`) | What it observes |
+|---|---|---|---|---|
+| 2.4.7 | Focus Visible | `judgeFocusVisible` (`focus-visible-judge.ts`) | `a11y-fixer-focus-visible` (`a11y-fixer.focus-visible/1`) | Walks keyboard focus order on each discovered page to verify a visible focus-indicator delta (`hasVisibleIndicatorDelta`) |
+| 4.1.3 | Status Messages | `judgeObservation` (`judge.ts`) | `a11y-fixer-runtime` (`a11y-fixer.sensor/1`) | Drives SPA client-side route transitions and checks for a live-region text change or focus moving into newly rendered content |
+
+When adding a new runtime sensor: add its pure facts/judge modules under
+`packages/core/src/sensor/`, export them from `@a11y-fixer/core/sensor`, post
+its facts-only Check Run from `packages/github-action/src/`, wire its ledger
+deriver in `packages/app/src/conformance/` (and `RUNTIME_PASS_ELIGIBLE` in
+`evaluated-set.ts` if R-primary), and add a row to this table.
+
 ## Detected but not fixable
 
 Detection runs the real scanner, `scanSource()` from `@a11y-fixer/core`, over one
@@ -214,7 +237,7 @@ The genuinely-unfixable remainder (reported, left for a human) still includes:
   `table-fake-caption` — empty `<th>` text, invalid `scope`, a duplicate table
   `summary`/`caption`, and a *broken* `td`/`th` `headers` reference are now
   fixed, but rebuilding a *correct* set of header ids is left for a human)
-- Duplicate IDs, bypass blocks (skip links)
+- Duplicate IDs (and bypass blocks when no `<main>` landmark exists to target — `BypassBlocksFixer` adds a skip link only when `<main>` is present)
 - ARIA value correctness for *token-valued* / tristate / required attributes and
   children — an *invalid* or *deprecated* role, an *unknown* or *conditional*
   attribute, and a *near-miss boolean* value are now fixed, but inventing a
@@ -291,8 +314,8 @@ accessible-name rules, and gate on committed baselines. See
     `AriaBrailleLabelEquivalentFixer`,
     `AriaBrailleRoledescriptionEquivalentFixer`, `AriaValidAttrFixer`,
     `AriaConditionalAttrFixer`, `AriaValidAttrValueFixer`,
-    `TableDuplicateNameFixer`, `TdHeadersAttrFixer` and
-    `MetaRefreshNoExceptionsFixer`.
+    `TableDuplicateNameFixer`, `TdHeadersAttrFixer`,
+    `MetaRefreshNoExceptionsFixer` and `BypassBlocksFixer`.
 - The Markdown fixers run on the Markdown path, which the ACT corpus (HTML/JSX
   only) does not exercise; they have their own unit, registry, and end-to-end
   tests and are tracked here.
