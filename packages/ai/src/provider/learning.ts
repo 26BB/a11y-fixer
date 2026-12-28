@@ -3,8 +3,9 @@ import type {
   LinkNameProposalDraft,
   SensoryInstructionProposalDraft,
   DescriptiveTextProposalDraft,
+  ImageTextProposalDraft,
 } from '@a11y-fixer/core/semantic';
-import type { AIProvider } from './index.js';
+import type { AIProvider, ImageInput } from './index.js';
 import {
   buildExamplePreamble,
   methodBucket,
@@ -109,6 +110,18 @@ export class LearningProvider implements AIProvider {
       throw new Error('LearningProvider: delegate does not support proposeDescriptiveText.');
     }
     return this.delegate.proposeDescriptiveText(context);
+  }
+
+  /**
+   * Structured images-of-text proposal (WCAG 1.4.5). Enriches context with the
+   * repo's house-style alt examples (the closest bucket for image text). Throws if
+   * the underlying provider has no structured path.
+   */
+  async proposeImageText(image: ImageInput | null, context: string): Promise<ImageTextProposalDraft> {
+    if (!this.delegate.proposeImageText) {
+      throw new Error('LearningProvider: delegate does not support proposeImageText.');
+    }
+    return this.delegate.proposeImageText(image, this.enrich('alt', context));
   }
 
   /** Generations observed so far this run, for correlation with verified fixes. */

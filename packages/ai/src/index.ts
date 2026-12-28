@@ -1,4 +1,4 @@
-export type { AIProvider } from './provider/index.js';
+export type { AIProvider, ImageInput } from './provider/index.js';
 export { AnthropicProvider } from './provider/anthropic.js';
 export { AISDKProvider, DEFAULT_MODELS, SUPPORTED_PROVIDERS, isSupportedProvider } from './provider/ai-sdk.js';
 export type {
@@ -53,10 +53,11 @@ export { generateAltTextProposals } from './fixers/alt-text-proposal.js';
 export { generateLinkNameProposals } from './fixers/link-name-proposal.js';
 export { generateSensoryInstructionProposals } from './fixers/sensory-characteristics-proposal.js';
 export { generateDescriptiveTextProposals } from './fixers/descriptive-text-proposal.js';
+export { generateImageTextProposals, resolveLocalImage } from './fixers/images-of-text-proposal.js';
 // The Phase 3 semantic agent loop: the table-driven generalization of the three
 // generators above, plus the registry of governed producer tools the Action fans out.
 export { generateSemanticProposals } from './fixers/semantic-loop.js';
-export type { ProducerTool, ProposalDeps, PreparedCandidate, ViolationNode } from './fixers/semantic-loop.js';
+export type { ProducerTool, ProposalDeps, PreparedCandidate, ViolationNode, ReadImage } from './fixers/semantic-loop.js';
 export { PRODUCER_TOOLS } from './fixers/producers.js';
 
 // PDF semantic remediation (1.1.1 figure alt, 2.4.4 link purpose) — threads the
@@ -69,4 +70,4 @@ export type { PdfProposalOptions } from './pdf/proposals.js';
 export { PdfFigureAltRemediator, PdfLinkNameRemediator } from './pdf/remediators.js';
 export { buildFullPdfRegistry } from './pdf/registry.js';
 
-export { scanMarkdown, scanSensoryInstructions, scanVagueHeadings } from '@a11y-fixer/core';
+export { scanMarkdown, scanSensoryInstructions, scanVagueHeadings, scanImagesOfText } from '@a11y-fixer/core';

@@ -26,6 +26,7 @@ import {
   LINK_PURPOSE_CRITERION,
   SENSORY_CHARACTERISTICS_CRITERION,
   DESCRIPTIVE_TEXT_CRITERION,
+  IMAGES_OF_TEXT_CRITERION,
   SEMANTIC_PROPOSAL_SCHEMA,
   SEMANTIC_QUEUE_THRESHOLD,
   type SemanticProposal,
@@ -37,6 +38,23 @@ import { levelOf } from './wcag-matrix.js';
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null;
+}
+
+/**
+ * Per-criterion queue-admission threshold overrides. 1.4.5 (images of text) is
+ * forced to T = 0 — EVERY admitted proposal is routed to a human — because it is
+ * the one criterion whose decisive input is PIXELS the backend never sees, so the
+ * deterministic veto floor cannot re-verify it. The human queue, not the floor, is
+ * the authority there; a below-default-T silent semantic pass would be unreviewed.
+ * See `@a11y-fixer/core/semantic`'s images-of-text contract.
+ */
+const QUEUE_THRESHOLD_OVERRIDES: Readonly<Record<string, number>> = {
+  [IMAGES_OF_TEXT_CRITERION]: 0,
+};
+
+/** The admission threshold T for a criterion (its override, else the report default). */
+function thresholdFor(criterion: string, base: number): number {
+  return QUEUE_THRESHOLD_OVERRIDES[criterion] ?? base;
 }
 
 /**
@@ -100,6 +118,24 @@ function parseProposal(v: unknown): SemanticProposal | null {
       confidence: v.confidence,
       rationale: v.rationale,
       context: v.context,
+      diff,
+    };
+  }
+
+  if (criterion === IMAGES_OF_TEXT_CRITERION) {
+    if (typeof v.isTextImage !== 'boolean') return null;
+    if (typeof v.text !== 'string') return null;
+    if (!(v.filename === null || typeof v.filename === 'string')) return null;
+    return {
+      criterion,
+      path: v.path,
+      locator: v.locator,
+      isTextImage: v.isTextImage,
+      text: v.text,
+      confidence: v.confidence,
+      rationale: v.rationale,
+      context: v.context,
+      filename: v.filename as string | null,
       diff,
     };
   }
@@ -210,6 +246,9 @@ function evidenceBlob(proposal: SemanticProposal): Record<string, unknown> {
   if ('descriptiveText' in proposal) {
     return { descriptiveText: proposal.descriptiveText, original: proposal.original, ...base };
   }
+  if ('isTextImage' in proposal) {
+    return { text: proposal.text, isTextImage: proposal.isTextImage, filename: proposal.filename, ...base };
+  }
   // Alt text — keep the exact historical key order/shape for byte-identical claims.
   return { altText: proposal.altText, ...base };
 }
@@ -296,7 +335,7 @@ export function deriveSemantic(
         selfReportedConfidence: proposal.confidence,
         diff: proposal.diff ?? null,
         model: assertedBy,
-        queued: confidence >= threshold,
+        queued: confidence >= thresholdFor(criterion, threshold),
       },
     });
   }
@@ -312,6 +351,7 @@ const VETO_REASONS: readonly VetoReason[] = [
   'filename-only',
   'href-only',
   'sensory-only',
+  'not-text-image',
 ];
 
 /**
@@ -386,7 +426,7 @@ export function semanticTelemetry(
       if (seen.has(node)) duplicateSubjects += 1;
       else {
         seen.add(node);
-        if (confidence >= threshold) queued += 1;
+        if (confidence >= thresholdFor(criterion, threshold)) queued += 1;
       }
     }
     // Drift is the self-report the VETO floor threw away: a proposal the model was

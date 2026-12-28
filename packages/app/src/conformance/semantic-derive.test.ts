@@ -6,6 +6,8 @@ import {
   type LinkNameProposal,
   type SensoryInstructionProposal,
   type DescriptiveTextProposal,
+  type ImageTextProposal,
+  type SemanticProposal,
 } from '@a11y-fixer/core/semantic';
 import {
   parseSemanticReport,
@@ -117,6 +119,7 @@ describe('semanticTelemetry — veto + drift observability', () => {
         'filename-only': 0,
         'href-only': 0,
         'sensory-only': 0,
+        'not-text-image': 0,
       },
       drift: { count: 0, mean: 0, max: 0 },
     });
@@ -148,6 +151,7 @@ describe('semanticTelemetry — veto + drift observability', () => {
       'filename-only': 1,
       'href-only': 0,
       'sensory-only': 0,
+      'not-text-image': 0,
     });
     expect(t.drift.count).toBe(5);
     expect(t.drift.max).toBeCloseTo(0.82); // a vetoed 0.82 self-report gated to 0
@@ -516,5 +520,78 @@ describe('parseSemanticReport — untrusted input (alt text)', () => {
     const parsed = parseSemanticReport(text);
     expect(parsed?.proposals).toHaveLength(1);
     expect(parsed?.proposals[0].locator).toBe('line:12');
+  });
+});
+
+describe('semanticDerive — 1.4.5 images of text (vision producer)', () => {
+  function imageProposal(over: Partial<ImageTextProposal> = {}): ImageTextProposal {
+    return {
+      criterion: '1.4.5',
+      path: 'src/Hero.tsx',
+      locator: 'line:7',
+      isTextImage: true,
+      text: 'Summer Sale — 50% Off',
+      confidence: 0.82,
+      rationale: 'The image is a stylized headline.',
+      context: 'Image element: <img src="summer-banner.png">',
+      filename: 'summer-banner.png',
+      diff: null,
+      ...over,
+    };
+  }
+  function imgReport(proposals: ImageTextProposal[]) {
+    return {
+      schema: SEMANTIC_PROPOSAL_SCHEMA,
+      agent: 'images-of-text-agent',
+      agentVersion: '1',
+      proposals: proposals as SemanticProposal[],
+    };
+  }
+
+  it('parseProposal round-trips a 1.4.5 proposal and rejects a malformed one', () => {
+    const text = JSON.stringify({
+      schema: SEMANTIC_PROPOSAL_SCHEMA,
+      agent: 'images-of-text-agent',
+      agentVersion: '1',
+      proposals: [
+        imageProposal(),
+        imageProposal({ locator: 'line:8', isTextImage: 'yes' as unknown as boolean }), // bad type
+      ],
+    });
+    const parsed = parseSemanticReport(text);
+    expect(parsed?.proposals).toHaveLength(1);
+    expect(parsed?.proposals[0]).toMatchObject({ criterion: '1.4.5', isTextImage: true, text: 'Summer Sale — 50% Off' });
+  });
+
+  it('emits a semantic pass claim with the extracted text as the value', () => {
+    const [d] = deriveSemantic(imgReport([imageProposal()]), REPO, AT);
+    expect(d.draft.body).toMatchObject({ criterion: '1.4.5', method: 'semantic', state: 'pass', level: 'AA' });
+    expect(d.proposal.altText).toBe('Summer Sale — 50% Off');
+    expect((d.draft.evidence?.blob as { isTextImage: boolean }).isTextImage).toBe(true);
+  });
+
+  it('declines (no claim) when the model judged it is not an image of text', () => {
+    expect(deriveSemantic(imgReport([imageProposal({ isTextImage: false, text: '' })]), REPO, AT)).toHaveLength(0);
+  });
+
+  it('FORCE-QUEUES every admitted 1.4.5 proposal, even below the default threshold T', () => {
+    // A low gated confidence that would NOT queue for a text criterion (0.2 < 0.5)…
+    const [d] = deriveSemantic(imgReport([imageProposal({ confidence: 0.2 })]), REPO, AT);
+    expect(d.proposal.confidence).toBeCloseTo(0.2);
+    // …is still routed to a human, because the backend can't re-verify the pixels.
+    expect(d.proposal.queued).toBe(true);
+  });
+
+  it('telemetry counts the not-text-image veto and force-queues admitted proposals', () => {
+    const t = semanticTelemetry(
+      imgReport([
+        imageProposal({ confidence: 0.2 }), // admitted + force-queued
+        imageProposal({ locator: 'line:9', isTextImage: false, text: '' }), // vetoed
+      ]),
+    );
+    expect(t.admitted).toBe(1);
+    expect(t.queued).toBe(1);
+    expect(t.vetoed).toBe(1);
+    expect(t.vetoReasons['not-text-image']).toBe(1);
   });
 });

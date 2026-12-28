@@ -12,21 +12,33 @@
 // new generator plus a new Action block. See docs/conformance/phase-3-agent-loop-plan.md.
 import type { A11yViolation } from '@a11y-fixer/core';
 import type { SemanticProposal } from '@a11y-fixer/core/semantic';
-import type { AIProvider } from '../provider/index.js';
+import type { AIProvider, ImageInput } from '../provider/index.js';
 import { readSourceLine, type SourceLineContext } from './source-line.js';
 
 /** One node of a violation — the subset the producers read. */
 export type ViolationNode = A11yViolation['nodes'][number];
 
+/**
+ * Resolve an `<img>`'s `src` (relative to its source file) to decoded image bytes
+ * for a vision producer, or null when unavailable (remote / unreadable / oversize /
+ * unsupported type). Injected so tests never touch disk and the Action can bind it
+ * to the repo root. Only the images-of-text (1.4.5) producer uses it.
+ */
+export type ReadImage = (src: string, sourceFile: string) => Promise<ImageInput | null>;
+
 export interface ProposalDeps {
   /** Source-line reader (injected for tests); defaults to the real filesystem read. */
   readLine?: (file: string, line: number) => Promise<SourceLineContext | null>;
+  /** Image-bytes reader for vision producers (1.4.5); defaults to a local-file read. */
+  readImage?: ReadImage;
 }
 
 /** The per-node candidate a tool's `prepare` yields (always carries the model prompt). */
 export interface PreparedCandidate {
   /** The surrounding source context the model is given — also the server-side veto input. */
   context: string;
+  /** Decoded image pixels for a vision producer, or null/absent for text producers. */
+  image?: ImageInput | null;
 }
 
 /**
@@ -38,17 +50,24 @@ export interface PreparedCandidate {
 export interface ProducerTool {
   /** The WCAG criterion this tool proposes for; the loop dispatches violations by it. */
   criterion: string;
-  /** The provider's drafting method for this criterion, or undefined when unsupported. */
-  provider: (ai: AIProvider) => ((context: string) => Promise<unknown>) | undefined;
   /**
-   * Build the model prompt + any derivation fields from the node's source markup,
-   * or return null to skip the node (nothing concrete to propose — flagged elsewhere).
+   * The provider's drafting method for this criterion, or undefined when
+   * unsupported. The optional second arg carries image pixels for vision producers
+   * (1.4.5); text producers ignore it.
+   */
+  provider: (ai: AIProvider) => ((context: string, image?: ImageInput | null) => Promise<unknown>) | undefined;
+  /**
+   * Build the model prompt + any derivation fields (and, for a vision producer, the
+   * image bytes) from the node's source markup, or return null to skip the node
+   * (nothing concrete to propose — flagged elsewhere). May be async (a vision
+   * producer reads image bytes here). `deps` carries the injected readers.
    */
   prepare: (
     markup: string,
     node: ViolationNode,
     source: SourceLineContext | null,
-  ) => PreparedCandidate | null;
+    deps: ProposalDeps,
+  ) => PreparedCandidate | null | Promise<PreparedCandidate | null>;
   /** Assemble the typed, governed proposal from the model's (untrusted) draft. */
   assemble: (node: ViolationNode, markup: string, draft: unknown, prep: PreparedCandidate) => SemanticProposal;
 }
@@ -60,8 +79,13 @@ export interface ProducerTool {
  */
 export function defineProducerTool<D, Prep extends PreparedCandidate, P extends SemanticProposal>(tool: {
   criterion: string;
-  provider: (ai: AIProvider) => ((context: string) => Promise<D>) | undefined;
-  prepare: (markup: string, node: ViolationNode, source: SourceLineContext | null) => Prep | null;
+  provider: (ai: AIProvider) => ((context: string, image?: ImageInput | null) => Promise<D>) | undefined;
+  prepare: (
+    markup: string,
+    node: ViolationNode,
+    source: SourceLineContext | null,
+    deps: ProposalDeps,
+  ) => Prep | null | Promise<Prep | null>;
   assemble: (node: ViolationNode, markup: string, draft: D, prep: Prep) => P;
 }): ProducerTool {
   return tool as unknown as ProducerTool;
@@ -98,12 +122,12 @@ export async function generateSemanticProposals(
 
       const source = await readLine(node.sourceFile, node.sourceLine);
       const markup = source?.line ?? node.html;
-      const prep = tool.prepare(markup, node, source);
+      const prep = await tool.prepare(markup, node, source, deps);
       if (!prep) continue; // nothing safe to propose for this node
 
       let draft: unknown;
       try {
-        draft = await propose(prep.context);
+        draft = await propose(prep.context, prep.image ?? null);
       } catch {
         continue; // provider error → no proposal (flag, never guess)
       }

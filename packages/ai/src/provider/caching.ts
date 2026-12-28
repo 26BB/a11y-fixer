@@ -5,8 +5,9 @@ import type {
   LinkNameProposalDraft,
   SensoryInstructionProposalDraft,
   DescriptiveTextProposalDraft,
+  ImageTextProposalDraft,
 } from '@a11y-fixer/core/semantic';
-import type { AIProvider } from './index.js';
+import type { AIProvider, ImageInput } from './index.js';
 
 export interface CachingProviderOptions {
   /**
@@ -114,6 +115,18 @@ export class CachingProvider implements AIProvider {
       throw new Error('CachingProvider: delegate does not support proposeDescriptiveText.');
     }
     return this.delegate.proposeDescriptiveText(context);
+  }
+
+  /**
+   * Structured images-of-text proposal (WCAG 1.4.5) — forwarded to the delegate.
+   * The string-only memoize does not cache object proposals (same as
+   * {@link proposeAltText}). Throws if the delegate has no structured path.
+   */
+  proposeImageText(image: ImageInput | null, context: string): Promise<ImageTextProposalDraft> {
+    if (!this.delegate.proposeImageText) {
+      throw new Error('CachingProvider: delegate does not support proposeImageText.');
+    }
+    return this.delegate.proposeImageText(image, context);
   }
 
   /**

@@ -178,4 +178,51 @@ describe('AISDKProvider', () => {
 
     expect(await provider.proposeDescriptiveText('ctx')).toEqual({ descriptiveText: '', confidence: 0, rationale: '' });
   });
+
+  it('proposeImageText sends a multimodal image part and returns the structured proposal', async () => {
+    const generateObject = vi.fn(async (_a: GenerateObjectArgs) => ({
+      object: { isTextImage: true, text: 'Summer Sale', confidence: 0.77, rationale: 'stylized headline' },
+    }));
+    const provider = new AISDKProvider(cfg(), { modelFactory: async () => FAKE_MODEL, generateObject });
+
+    const proposal = await provider.proposeImageText(
+      { bytes: Buffer.from('PNGDATA'), mediaType: 'image/png' },
+      '<img src="summer-banner.png">',
+    );
+
+    expect(proposal).toEqual({ isTextImage: true, text: 'Summer Sale', confidence: 0.77, rationale: 'stylized headline' });
+    const args = generateObject.mock.calls[0][0];
+    expect(args.prompt).toBeUndefined();
+    const content = args.messages![0].content as Array<Record<string, unknown>>;
+    const image = content.find(p => p.type === 'image')!;
+    expect(image.mediaType).toBe('image/png');
+    expect(image.image).toBe(Buffer.from('PNGDATA').toString('base64'));
+    expect((args.schema as { required: string[] }).required).toEqual(['isTextImage', 'text', 'confidence', 'rationale']);
+  });
+
+  it('proposeImageText with no pixels uses a text-only prompt (no image part)', async () => {
+    const generateObject = vi.fn(async (_a: GenerateObjectArgs) => ({
+      object: { isTextImage: false, text: '', confidence: 0, rationale: 'cannot see pixels' },
+    }));
+    const provider = new AISDKProvider(cfg(), { modelFactory: async () => FAKE_MODEL, generateObject });
+
+    const proposal = await provider.proposeImageText(null, '<svg><text>Logo</text></svg>');
+
+    expect(proposal.isTextImage).toBe(false);
+    const args = generateObject.mock.calls[0][0];
+    expect(args.messages).toBeUndefined();
+    expect(args.prompt).toContain('cannot see the image pixels');
+  });
+
+  it('proposeImageText defensively coerces a malformed model object to a declined proposal', async () => {
+    const generateObject = vi.fn(async () => ({ object: { isTextImage: 'yes', text: 42, confidence: null } }));
+    const provider = new AISDKProvider(cfg(), { modelFactory: async () => FAKE_MODEL, generateObject });
+
+    expect(await provider.proposeImageText(null, 'ctx')).toEqual({
+      isTextImage: false,
+      text: '',
+      confidence: 0,
+      rationale: '',
+    });
+  });
 });
