@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { linkNameVeto, LINK_PURPOSE_CRITERION } from './link-purpose.js';
+import {
+  linkNameVeto,
+  linkOnlyNameVeto,
+  LINK_PURPOSE_CRITERION,
+  LINK_PURPOSE_ONLY_CRITERION,
+} from './link-purpose.js';
 import { gatedConfidence, SEMANTIC_MAX_CONFIDENCE } from './shared.js';
 
 const CTX = '<nav><a href="/pricing">read more</a> about our Enterprise plans</nav>';
@@ -51,5 +56,41 @@ describe('linkNameVeto — the deterministic floor', () => {
 
   it('exposes the criterion constant', () => {
     expect(LINK_PURPOSE_CRITERION).toBe('2.4.4');
+    expect(LINK_PURPOSE_ONLY_CRITERION).toBe('2.4.9');
+  });
+});
+
+describe('linkOnlyNameVeto — WCAG 2.4.9 (link only)', () => {
+  it('accepts descriptive standalone link text with at least two content words', () => {
+    expect(
+      linkOnlyNameVeto({ linkText: 'See Enterprise pricing plans', context: CTX, href: '/pricing' }),
+    ).toEqual({ vetoed: false, reason: null });
+    expect(linkOnlyNameVeto({ linkText: 'Enterprise pricing', context: CTX, href: '/pricing' })).toEqual({
+      vetoed: false,
+      reason: null,
+    });
+  });
+
+  it('vetoes single-word labels that need surrounding context', () => {
+    expect(linkOnlyNameVeto({ linkText: 'Pricing', context: CTX, href: null })).toEqual({
+      vetoed: true,
+      reason: 'low-signal',
+    });
+    expect(linkOnlyNameVeto({ linkText: 'Read pricing', context: CTX, href: null })).toEqual({
+      vetoed: true,
+      reason: 'low-signal',
+    });
+  });
+
+  it('propagates base floor vetoes and clamps admitted proposals below the warranty floor', () => {
+    expect(linkOnlyNameVeto({ linkText: 'click here', context: CTX, href: null }).reason).toBe('low-signal');
+    expect(linkOnlyNameVeto({ linkText: 'Enterprise pricing', context: '   ', href: null }).reason).toBe(
+      'empty-context',
+    );
+    expect(linkOnlyNameVeto({ linkText: 'Enterprise pricing', context: CTX, href: '/enterprise-pricing' }).reason).toBe(
+      'href-only',
+    );
+    const ok = linkOnlyNameVeto({ linkText: 'Enterprise pricing', context: CTX, href: '/pricing' });
+    expect(gatedConfidence(1, ok)).toBe(SEMANTIC_MAX_CONFIDENCE);
   });
 });

@@ -23,6 +23,9 @@ import {
 /** The WCAG criterion this proposal governs (link purpose in context). */
 export const LINK_PURPOSE_CRITERION = '2.4.4';
 
+/** The stricter Level AAA criterion (link purpose from the link text alone). */
+export const LINK_PURPOSE_ONLY_CRITERION = '2.4.9';
+
 /**
  * A link's accessible name is a phrase, not a sentence — bound it tighter than
  * alt text. Aligned with the accessible-name budget used by `sanitizeAccessibleName`.
@@ -130,4 +133,26 @@ export function linkNameVeto(input: {
       return null;
     },
   });
+}
+
+/**
+ * Stricter deterministic veto floor for WCAG 2.4.9 (Link Purpose — Link Only,
+ * Level AAA). Reuses {@link linkNameVeto} and additionally rejects single-word
+ * labels that only make sense when read with surrounding context, escalating
+ * them to human review (`low-signal`).
+ */
+export function linkOnlyNameVeto(input: {
+  linkText: string;
+  context: string;
+  href: string | null;
+}): VetoResult {
+  const base = linkNameVeto(input);
+  if (base.vetoed) return base;
+  const contentWords = tokens(stripWrappingQuotes(input.linkText.trim())).filter(
+    t => !GENERIC_LINK_WORDS.has(t) && !/^[0-9]+$/.test(t),
+  );
+  if (contentWords.length < 2) {
+    return { vetoed: true, reason: 'low-signal' };
+  }
+  return { vetoed: false, reason: null };
 }
