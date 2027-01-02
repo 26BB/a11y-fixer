@@ -22,8 +22,13 @@ export type {
   AltTextProposalReport,
 } from './alt-text.js';
 
-// 2.4.4 link purpose (in context).
-export { LINK_PURPOSE_CRITERION, linkNameVeto } from './link-purpose.js';
+// 2.4.4 link purpose (in context) & 2.4.9 link purpose (link only).
+export {
+  LINK_PURPOSE_CRITERION,
+  LINK_PURPOSE_ONLY_CRITERION,
+  linkNameVeto,
+  linkOnlyNameVeto,
+} from './link-purpose.js';
 export type { LinkNameProposalDraft, LinkNameProposal } from './link-purpose.js';
 
 // 1.3.3 sensory characteristics.
@@ -77,7 +82,13 @@ export type {
 } from './error-suggestion.js';
 
 import { ALT_TEXT_CRITERION, altTextVeto, type AltTextProposal } from './alt-text.js';
-import { LINK_PURPOSE_CRITERION, linkNameVeto, type LinkNameProposal } from './link-purpose.js';
+import {
+  LINK_PURPOSE_CRITERION,
+  LINK_PURPOSE_ONLY_CRITERION,
+  linkNameVeto,
+  linkOnlyNameVeto,
+  type LinkNameProposal,
+} from './link-purpose.js';
 import {
   SENSORY_CHARACTERISTICS_CRITERION,
   sensoryCharacteristicsVeto,
@@ -159,6 +170,16 @@ const LINK_PURPOSE_TOOL: SemanticTool = {
   },
 };
 
+const LINK_PURPOSE_ONLY_TOOL: SemanticTool = {
+  criterion: LINK_PURPOSE_ONLY_CRITERION,
+  matches: (p, criterion) => criterion === LINK_PURPOSE_ONLY_CRITERION && 'linkText' in p,
+  valueOf: p => (p as LinkNameProposal).linkText,
+  veto: p => {
+    const link = p as LinkNameProposal;
+    return linkOnlyNameVeto({ linkText: link.linkText, context: link.context, href: link.href });
+  },
+};
+
 const SENSORY_TOOL: SemanticTool = {
   criterion: SENSORY_CHARACTERISTICS_CRITERION,
   matches: (p, criterion) => criterion === SENSORY_CHARACTERISTICS_CRITERION && 'instructionText' in p,
@@ -206,6 +227,7 @@ const ERROR_SUGGESTION_TOOL: SemanticTool = {
  */
 export const SEMANTIC_TOOLS: readonly SemanticTool[] = [
   LINK_PURPOSE_TOOL,
+  LINK_PURPOSE_ONLY_TOOL,
   SENSORY_TOOL,
   DESCRIPTIVE_TEXT_TOOL,
   IMAGE_TEXT_TOOL,
